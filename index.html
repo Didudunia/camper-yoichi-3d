@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Camper Van Conversion</title>
+<!-- v2 design alignment (2026-12-03): terracotta tile roof, 2 left windows, wood rear door — per character sheet v2. Cabin front 50 cm behind windshield, roof full length (unchanged geometry, verified). Edited by Boone from the Gemini-generated page. -->
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { overflow: hidden; background: #dce9f5; font-family: system-ui, -apple-system, sans-serif; }
@@ -107,7 +108,7 @@ const darkTrim = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.
 const glassMat = new THREE.MeshStandardMaterial({ color: 0x233748, roughness: 0.12, metalness: 0.65 });
 const cabinWindowMat = new THREE.MeshStandardMaterial({ color: 0x3a5266, roughness: 0.15, metalness: 0.5 });
 const woodMat = new THREE.MeshStandardMaterial({ map: createWoodTexture(), roughness: 0.72, metalness: 0.04 });
-const roofMat = new THREE.MeshStandardMaterial({ color: 0x8c583a, roughness: 0.8 });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0xb2563a, roughness: 0.85 }); // terracotta clay-tile tone (v2 sheet)
 const whiteWood = new THREE.MeshStandardMaterial({ color: 0xf7f6f2, roughness: 0.55 });
 const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd9dee3, roughness: 0.25, metalness: 0.85 });
 const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffe89e, emissiveIntensity: 0.35, roughness: 0.2 });
@@ -253,8 +254,8 @@ function addFramedWindow(x, y, z, w, h, d, ry = 0) {
 // Front cabin upper window (facing +Z, above cab roof)
 addFramedWindow(0, 2.15, cabZFront + 0.01, 0.56, 0.30, 0.04, 0);
 
-// Left side (-X): 3 small upper windows
-[-1.55, -0.45, 0.65].forEach(wz => {
+// Left side (-X): 2 small upper windows (v2 sheet)
+[0.55, -1.15].forEach(wz => {
   addFramedWindow(-cabW / 2 - 0.01, 2.06, wz, 0.48, 0.28, 0.04, Math.PI / 2);
 });
 
@@ -287,7 +288,7 @@ addFramedWindow(cabW / 2 + 0.01, 2.06, -1.48, 0.46, 0.28, 0.04, Math.PI / 2);
 
 // Rear face (-Z): Central door with windows above and below
 const rearZ = cabZRear - 0.01;
-addPart(new THREE.BoxGeometry(0.68, 1.16, 0.05), whiteWood, 0, 1.58, rearZ);
+addPart(new THREE.BoxGeometry(0.68, 1.16, 0.05), woodMat, 0, 1.58, rearZ); // rear door is wood-toned in v2
 addPart(new THREE.SphereGeometry(0.022, 10, 10), chromeMat, 0.24, 1.55, rearZ - 0.04);
 addFramedWindow(0, 2.38, rearZ, 0.44, 0.24, 0.04, 0);
 addFramedWindow(0, 0.80, -2.25, 0.52, 0.22, 0.04, 0);
