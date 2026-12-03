@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Camper Van Conversion</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #dce9f5; font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #ui {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(8px);
+    padding: 8px 16px; border-radius: 999px; box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    z-index: 10;
+  }
+  button {
+    border: none; background: #1c3557; color: #fff; font-size: 13px; font-weight: 600;
+    padding: 6px 14px; border-radius: 999px; cursor: pointer; transition: background 0.2s;
+  }
+  button:hover { background: #2a4d7d; }
+  #hint { font-size: 12px; color: #475569; user-select: none; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <button id="toggleBtn">Pause</button>
+  <span id="hint">Drag to orbit · Scroll to zoom</span>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// Scene, Camera, Renderer (classic global THREE build — no modules/importmap, works in in-app viewers)
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdce9f5);
+scene.fog = new THREE.Fog(0xdce9f5, 22, 55);
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+const target = new THREE.Vector3(0, 1.35, 0);
+
+// Lighting
+const hemiLight = new THREE.HemisphereLight(0xf2f7ff, 0xc8bfa8, 0.95);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff5e4, 1.8);
+sunLight.position.set(8, 13, 9);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 2;
+sunLight.shadow.camera.far = 32;
+const d = 7;
+sunLight.shadow.camera.left = -d;
+sunLight.shadow.camera.right = d;
+sunLight.shadow.camera.top = d;
+sunLight.shadow.camera.bottom = -d;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+
+// Ground
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(40, 64),
+  new THREE.MeshStandardMaterial({ color: 0xe2dfd5, roughness: 0.95, metalness: 0.0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Procedural Light-Wood Plank Texture
+function createWoodTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#d7b284';
+  ctx.fillRect(0, 0, 512, 512);
+  const planks = 8;
+  const h = 512 / planks;
+  for (let i = 0; i < planks; i++) {
+    const shade = (Math.sin(i * 2.1) * 10) | 0;
+    ctx.fillStyle = `rgb(${216 + shade}, ${178 + shade}, ${130 + shade})`;
+    ctx.fillRect(0, i * h + 1, 512, h - 2);
+    ctx.fillStyle = 'rgba(130, 92, 52, 0.14)';
+    for (let g = 0; g < 14; g++) {
+      ctx.fillRect(0, i * h + ((g * 4.5 + i * 7) % (h - 3)), 512, 1.2);
+    }
+    ctx.fillStyle = '#8b6239';
+    ctx.fillRect(0, i * h, 512, 1.8);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+// Materials (1 unit = 1 meter; front of van faces +Z)
+const vanBlue = new THREE.MeshStandardMaterial({ color: 0x1a3356, roughness: 0.38, metalness: 0.25 });
+const darkTrim = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.75 });
+const glassMat = new THREE.MeshStandardMaterial({ color: 0x233748, roughness: 0.12, metalness: 0.65 });
+const cabinWindowMat = new THREE.MeshStandardMaterial({ color: 0x3a5266, roughness: 0.15, metalness: 0.5 });
+const woodMat = new THREE.MeshStandardMaterial({ map: createWoodTexture(), roughness: 0.72, metalness: 0.04 });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0x8c583a, roughness: 0.8 });
+const whiteWood = new THREE.MeshStandardMaterial({ color: 0xf7f6f2, roughness: 0.55 });
+const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd9dee3, roughness: 0.25, metalness: 0.85 });
+const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffe89e, emissiveIntensity: 0.35, roughness: 0.2 });
+const taillightMat = new THREE.MeshStandardMaterial({ color: 0xb82525, roughness: 0.35 });
+
+const van = new THREE.Group();
+scene.add(van);
+
+function addPart(geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = van) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// Dimensions (Hyundai H100 proportions: ~4.75m L x 1.76m W x 1.92m original roofline)
+const W = 1.76, halfW = W / 2;
+const chassisY = 0.42;
+const origRoofY = 1.92;
+
+// Lower body & cab (Z from -2.35 rear to +2.38 front)
+// Main lower body tub
+addPart(new THREE.BoxGeometry(W, 0.68, 4.55), vanBlue, 0, chassisY + 0.34, 0.02);
+// Sloped cab-over front nose (Hyundai H100 style)
+const noseGeo = new THREE.BoxGeometry(W - 0.02, 0.68, 0.45);
+addPart(noseGeo, vanBlue, 0, chassisY + 0.32, 2.22, 0.14, 0, 0);
+// Rounded front bumper
+addPart(new THREE.BoxGeometry(W + 0.04, 0.22, 0.32), darkTrim, 0, chassisY + 0.04, 2.34);
+// Rear bumper
+addPart(new THREE.BoxGeometry(W + 0.04, 0.20, 0.22), darkTrim, 0, chassisY + 0.04, -2.26);
+// Front grille
+addPart(new THREE.BoxGeometry(0.92, 0.18, 0.06), darkTrim, 0, chassisY + 0.30, 2.45, 0.12, 0, 0);
+// Headlights & Taillights
+[-0.66, 0.66].forEach(x => {
+  addPart(new THREE.BoxGeometry(0.28, 0.15, 0.06), headlightMat, x, chassisY + 0.34, 2.43, 0.12, 0, 0);
+  addPart(new THREE.BoxGeometry(0.18, 0.32, 0.05), taillightMat, x * 1.12, chassisY + 0.36, -2.26);
+});
+
+// Cab upper structure (windshield sloped back from z=2.36 at y=1.10 to z=1.86 at y=1.92)
+const cabShape = new THREE.Shape();
+cabShape.moveTo(0.85, 1.08);
+cabShape.lineTo(2.35, 1.08);
+cabShape.lineTo(1.86, origRoofY);
+cabShape.lineTo(0.85, origRoofY);
+cabShape.closePath();
+const cabSideGeo = new THREE.ExtrudeGeometry(cabShape, { depth: W - 0.06, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03 });
+const cabMesh = new THREE.Mesh(cabSideGeo, vanBlue);
+cabMesh.rotation.y = -Math.PI / 2;
+cabMesh.position.set((W - 0.06) / 2, 0, 0);
+cabMesh.castShadow = true;
+cabMesh.receiveShadow = true;
+van.add(cabMesh);
+
+// Windshield (angled to match cab slope)
+addPart(new THREE.BoxGeometry(W - 0.16, 0.84, 0.04), glassMat, 0, 1.50, 2.11, -0.525, 0, 0);
+
+// Cab side windows & side mirrors
+[-1, 1].forEach(side => {
+  const winShape = new THREE.Shape();
+  winShape.moveTo(1.15, 1.14);
+  winShape.lineTo(2.24, 1.14);
+  winShape.lineTo(1.84, 1.82);
+  winShape.lineTo(1.15, 1.82);
+  winShape.closePath();
+  const wGeo = new THREE.ShapeGeometry(winShape);
+  const wMesh = new THREE.Mesh(wGeo, glassMat);
+  wMesh.rotation.y = side * Math.PI / 2;
+  if (side === 1) wMesh.scale.x = -1;
+  wMesh.position.set(side * (halfW + 0.002), 0, 0);
+  van.add(wMesh);
+
+  // Side mirrors
+  addPart(new THREE.BoxGeometry(0.14, 0.22, 0.07), darkTrim, side * (halfW + 0.11), 1.34, 2.04);
+  addPart(new THREE.BoxGeometry(0.12, 0.03, 0.03), darkTrim, side * (halfW + 0.04), 1.28, 2.04);
+});
+
+// 4 Wheels
+const tireGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.22, 28);
+tireGeo.rotateZ(Math.PI / 2);
+const rimGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.23, 20);
+rimGeo.rotateZ(Math.PI / 2);
+[[-0.78, 1.52], [0.78, 1.52], [-0.78, -1.35], [0.78, -1.35]].forEach(([wx, wz]) => {
+  addPart(tireGeo, darkTrim, wx, 0.36, wz);
+  addPart(rimGeo, chromeMat, wx, 0.36, wz);
+});
+
+// === WOODEN CAMPER CABIN ===
+// Cabin front face set back 50 cm (0.50m) behind windshield -> z = 1.36.
+// Cabin rear face aligns with rear of van -> z = -2.24 (length = 3.60m).
+// Pitched roof rises 80 cm (0.80m) above original roofline (1.92m -> ridge at 2.72m).
+const cabZFront = 1.36;
+const cabZRear = -2.24;
+const cabLen = cabZFront - cabZRear; // 3.60m
+const cabZCenter = (cabZFront + cabZRear) / 2; // -0.44
+const cabBaseY = 1.08;
+const wallTopY = 2.28;
+const ridgeY = origRoofY + 0.80; // 2.72m (+80 cm above original roofline)
+const cabW = W + 0.08; // 1.84m slight overhang over body
+
+// Lower cabin box (from cabBaseY to wallTopY)
+addPart(new THREE.BoxGeometry(cabW, wallTopY - cabBaseY, cabLen), woodMat, 0, (cabBaseY + wallTopY) / 2, cabZCenter);
+
+// Pitched roof triangular gable fill
+const gableShape = new THREE.Shape();
+gableShape.moveTo(-cabW / 2, wallTopY);
+gableShape.lineTo(cabW / 2, wallTopY);
+gableShape.lineTo(0, ridgeY);
+gableShape.closePath();
+const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: cabLen, bevelEnabled: false });
+const gableMesh = new THREE.Mesh(gableGeo, woodMat);
+gableMesh.position.set(0, 0, cabZRear);
+gableMesh.castShadow = true;
+gableMesh.receiveShadow = true;
+van.add(gableMesh);
+
+// Pitched roof panels with slight eaves overhang
+const roofRise = ridgeY - wallTopY; // 0.44m
+const slopeLen = Math.hypot(cabW / 2, roofRise) + 0.12;
+const slopeAngle = Math.atan2(roofRise, cabW / 2);
+[-1, 1].forEach(side => {
+  const rx = side * (cabW / 4 + 0.02);
+  const ry = (wallTopY + ridgeY) / 2 + 0.02;
+  addPart(new THREE.BoxGeometry(slopeLen, 0.06, cabLen + 0.22), roofMat, rx, ry, cabZCenter, 0, 0, -side * slopeAngle);
+});
+// Ridge cap
+addPart(new THREE.BoxGeometry(0.14, 0.05, cabLen + 0.24), roofMat, 0, ridgeY + 0.03, cabZCenter);
+
+// Small upper windows on both sides & front gable
+function addFramedWindow(x, y, z, w, h, d, ry = 0) {
+  const grp = new THREE.Group();
+  grp.position.set(x, y, z);
+  grp.rotation.y = ry;
+  addPart(new THREE.BoxGeometry(w + 0.07, h + 0.07, d), whiteWood, 0, 0, 0, 0, 0, 0, grp);
+  addPart(new THREE.BoxGeometry(w, h, d + 0.01), cabinWindowMat, 0, 0, 0, 0, 0, 0, grp);
+  addPart(new THREE.BoxGeometry(0.02, h, d + 0.02), whiteWood, 0, 0, 0, 0, 0, 0, grp);
+  addPart(new THREE.BoxGeometry(w, 0.02, d + 0.02), whiteWood, 0, 0, 0, 0, 0, 0, grp);
+  van.add(grp);
+}
+
+// Front cabin upper window (facing +Z, above cab roof)
+addFramedWindow(0, 2.15, cabZFront + 0.01, 0.56, 0.30, 0.04, 0);
+
+// Left side (-X): 3 small upper windows
+[-1.55, -0.45, 0.65].forEach(wz => {
+  addFramedWindow(-cabW / 2 - 0.01, 2.06, wz, 0.48, 0.28, 0.04, Math.PI / 2);
+});
+
+// Right side (+X): Small entrance porch with white double doors, step, and upper windows
+const porchZ = -0.35;
+const porchX = cabW / 2;
+// Porch canopy / small roof overhang
+addPart(new THREE.BoxGeometry(0.46, 0.05, 1.16), roofMat, porchX + 0.20, 2.16, porchZ, 0, 0, -0.18);
+// Porch wooden deck & step below
+addPart(new THREE.BoxGeometry(0.42, 0.08, 1.12), woodMat, porchX + 0.18, 0.88, porchZ);
+addPart(new THREE.BoxGeometry(0.28, 0.07, 0.92), woodMat, porchX + 0.30, 0.56, porchZ);
+// Porch side posts
+[-0.50, 0.50].forEach(dz => {
+  addPart(new THREE.BoxGeometry(0.05, 1.24, 0.05), whiteWood, porchX + 0.35, 1.50, porchZ + dz);
+});
+// White double doors on right side wall
+const doorFrame = new THREE.Group();
+doorFrame.position.set(porchX + 0.01, 1.48, porchZ);
+addPart(new THREE.BoxGeometry(0.05, 1.18, 0.92), whiteWood, 0, 0, 0, 0, 0, 0, doorFrame);
+addPart(new THREE.BoxGeometry(0.06, 1.14, 0.02), darkTrim, 0, 0, 0, 0, 0, 0, doorFrame);
+[-0.22, 0.22].forEach(dz => {
+  addPart(new THREE.BoxGeometry(0.065, 0.42, 0.26), cabinWindowMat, 0, 0.24, dz, 0, 0, 0, doorFrame);
+  addPart(new THREE.SphereGeometry(0.022, 10, 10), chromeMat, 0.04, -0.04, dz * 0.35, 0, 0, 0, doorFrame);
+});
+van.add(doorFrame);
+
+// Small upper windows flanking the porch on the right side (+X)
+addFramedWindow(cabW / 2 + 0.01, 2.06, 0.72, 0.46, 0.28, 0.04, Math.PI / 2);
+addFramedWindow(cabW / 2 + 0.01, 2.06, -1.48, 0.46, 0.28, 0.04, Math.PI / 2);
+
+// Rear face (-Z): Central door with windows above and below
+const rearZ = cabZRear - 0.01;
+addPart(new THREE.BoxGeometry(0.68, 1.16, 0.05), whiteWood, 0, 1.58, rearZ);
+addPart(new THREE.SphereGeometry(0.022, 10, 10), chromeMat, 0.24, 1.55, rearZ - 0.04);
+addFramedWindow(0, 2.38, rearZ, 0.44, 0.24, 0.04, 0);
+addFramedWindow(0, 0.80, -2.25, 0.52, 0.22, 0.04, 0);
+
+// === 60-SECOND SMOOTH LOOPING ORBIT ANIMATION (manual orbit — no OrbitControls addon) ===
+let isPlaying = true;
+let elapsed = 0;
+let lastTime = performance.now();
+const DURATION = 60.0;
+
+const startAngle = 0.62;
+let radius = 8.4;
+let manualAngle = 0;
+let manualHeight = 0;
+
+function easeInOutSine(t) {
+  return -(Math.cos(Math.PI * t) - 1) / 2;
+}
+
+function updateCameraOrbit(tNorm) {
+  const eased = easeInOutSine(tNorm);
+  const angle = startAngle + eased * Math.PI * 2 + manualAngle;
+  const height = 2.55 + Math.sin(eased * Math.PI * 2) * 0.35 + manualHeight;
+  camera.position.set(
+    Math.sin(angle) * radius,
+    Math.max(0.6, height),
+    Math.cos(angle) * radius
+  );
+  camera.lookAt(target);
+}
+
+updateCameraOrbit(0);
+
+// Manual drag orbit + wheel zoom (pointer events — works on touch and mouse)
+let userInteracting = false;
+let lastPX = 0, lastPY = 0;
+const dom = renderer.domElement;
+dom.addEventListener('pointerdown', (e) => { userInteracting = true; lastPX = e.clientX; lastPY = e.clientY; });
+window.addEventListener('pointermove', (e) => {
+  if (!userInteracting) return;
+  manualAngle -= (e.clientX - lastPX) * 0.008;
+  manualHeight += (e.clientY - lastPY) * 0.01;
+  manualHeight = Math.max(-1.6, Math.min(2.5, manualHeight));
+  lastPX = e.clientX; lastPY = e.clientY;
+});
+window.addEventListener('pointerup', () => { userInteracting = false; });
+dom.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  radius = Math.max(4.5, Math.min(18, radius + e.deltaY * 0.01));
+}, { passive: false });
+
+const toggleBtn = document.getElementById('toggleBtn');
+toggleBtn.addEventListener('click', () => {
+  isPlaying = !isPlaying;
+  toggleBtn.textContent = isPlaying ? 'Pause' : 'Play';
+  lastTime = performance.now();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+
+  if (isPlaying && !userInteracting) {
+    elapsed = (elapsed + dt) % DURATION;
+  }
+  updateCameraOrbit(elapsed / DURATION);
+  renderer.render(scene, camera);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
